@@ -1,0 +1,41 @@
+# Render Blueprint: free web service in Frankfurt. The database is external (Neon, free tier):
+# set DATABASE_URL to Neon's *direct* (non-pooled) connection string after the first sync.
+services:
+  - type: web
+    name: binaya-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install uv==0.10.9 && uv sync --frozen --no-dev --compile-bytecode
+    startCommand: .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+      - key: ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_ORIGIN # e.g. https://binaya.vercel.app, add after the web app is deployed
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PASS_SIGNING_SECRET
+        generateValue: true
+      # 512 MB RAM and an ephemeral disk on the free plan: feature-hashing embeddings need no
+      # 241 MB model download and no ONNX runtime in memory. Switch to fastembed on a bigger plan.
+      - key: EMBEDDINGS_PROVIDER
+        value: hash
+      - key: JOB_WORKERS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS # numpy/statsmodels: one BLAS thread keeps memory flat
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: DB_POOL_SIZE
+        value: "4"
+      - key: AI_TRIAGE_ENABLED
+        value: "true"
+      - key: ANTHROPIC_API_KEY # optional: without it tickets are triaged by keyword rules
+        sync: false
