@@ -5,6 +5,7 @@ import pytest
 
 from app.core.ratelimit import SlidingWindowLimiter
 from app.core.security import hash_password, password_needs_rehash, verify_password
+from app.core.services import Services
 from tests.conftest import PASSWORD
 
 REFRESH_COOKIE = "binaya_rt"
@@ -65,6 +66,32 @@ async def test_refresh_rotates_and_reuse_revokes_the_whole_family(fresh_client: 
     fresh_client.cookies.clear()
     after = await fresh_client.post("/api/auth/refresh", headers={"Cookie": f"{REFRESH_COOKIE}={second}"})
     assert after.status_code == 401
+
+
+async def test_a_lost_refresh_answer_keeps_the_session(
+    fresh_client: httpx.AsyncClient, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page that is reloaded while it loads never stores the new cookie and sends the old one."""
+
+    async def refresh(token: str) -> httpx.Response:
+        fresh_client.cookies.clear()
+        return await fresh_client.post("/api/auth/refresh", headers={"Cookie": f"{REFRESH_COOKIE}={token}"})
+
+    monkeypatch.setattr(services.settings, "refresh_reuse_grace_seconds", 30)
+    login = await fresh_client.post("/api/auth/login", json={"email": "guard@binaya.demo", "password": PASSWORD})
+    old = login.cookies[REFRESH_COOKIE]
+    lost, kept = await refresh(old), await refresh(old)
+    assert lost.status_code == kept.status_code == 200
+    assert len({old, lost.cookies[REFRESH_COOKIE], kept.cookies[REFRESH_COOKIE]}) == 3
+    newest = await refresh(kept.cookies[REFRESH_COOKIE])
+    assert newest.status_code == 200
+
+    # After the grace period the old token counts as stolen and ends every session of that login.
+    monkeypatch.setattr(services.settings, "refresh_reuse_grace_seconds", 0)
+    replayed = await refresh(old)
+    assert replayed.status_code == 401
+    assert replayed.json()["error"]["code"] == "REFRESH_REUSED"
+    assert (await refresh(newest.cookies[REFRESH_COOKIE])).status_code == 401
 
 
 async def test_logout_ends_the_session(fresh_client: httpx.AsyncClient) -> None:

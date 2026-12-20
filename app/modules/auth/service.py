@@ -130,10 +130,10 @@ async def refresh(services: Services, presented: str | None, user_agent: str | N
         ).scalar_one_or_none()
         if token is None or token.revoked_at is not None or token.expires_at <= now:
             raise UnauthorizedError("Your session has ended, please sign in again", code="SESSION_ENDED")
-        if token.rotated_at is not None:
-            if now - token.rotated_at <= timedelta(seconds=services.settings.refresh_reuse_grace_seconds):
-                # Two tabs refreshed at once: the other one already holds the new cookie.
-                raise UnauthorizedError("Refresh token was just rotated", code="REFRESH_ROTATED")
+        # For a moment a used token still works: the answer that carried its successor is lost when a
+        # page is reloaded while it loads, and two tabs can refresh at the same time.
+        grace = timedelta(seconds=services.settings.refresh_reuse_grace_seconds)
+        if token.rotated_at is not None and now - token.rotated_at > grace:
             # An old token came back long after rotation: treat it as stolen, end the whole chain.
             await session.execute(
                 update(RefreshToken)
@@ -148,7 +148,7 @@ async def refresh(services: Services, presented: str | None, user_agent: str | N
         if user is None or not user.is_active:
             raise UnauthorizedError("Your session has ended, please sign in again", code="SESSION_ENDED")
         await _check_org_active(session, user)
-        token.rotated_at = now
+        token.rotated_at = token.rotated_at or now
         plain = await _issue_refresh_token(session, services, user.id, token.family_id, user_agent)
         principal = await build_principal(session, user)
         await session.commit()

@@ -320,7 +320,7 @@ WebSocket `/api/ws`.
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy app                 # strict
-uv run pytest                   # 78 tests, about 50 s
+uv run pytest                   # 79 tests, about 50 s
 ```
 
 The suite runs against a real PostgreSQL: locally a fresh `binaya_test` database on the embedded
@@ -405,7 +405,8 @@ tests/                  pytest suite (real PostgreSQL)
 - **Asymmetric signatures for passes:** gates hold only a public key, so a stolen tablet cannot mint
   passes. HKDF derives the key from one secret; `kid` allows rotation.
 - **Refresh token rotation with reuse detection:** tokens are stored hashed; replaying an already
-  rotated token revokes the whole family (a short grace window covers two tabs refreshing at once).
+  rotated token revokes the whole family. For 30 seconds a used token still works, because a page that
+  is reloaded while it loads never receives its new cookie.
 - **LLM in production:** structured outputs instead of parsing prose, low effort for a
   classification task, a server-side fallback for refusals, a timeout, a circuit breaker, a cache,
   deterministic rules as fallback and as a safety floor, and the source recorded on every ticket.
